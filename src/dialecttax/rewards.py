@@ -93,6 +93,18 @@ class RewardModel:
             return [self.score(c) for c in conversations]
         raise NotImplementedError
 
+    def _apply_chat_template(self, conversation):
+        """Render a conversation with the chat template, without a leading BOS.
+
+        Some templates (e.g. Llama 3) already start with the BOS token, and the tokenizer adds
+        another one when the text is tokenized. Strip it here, as the Skywork model cards do.
+        """
+        text = self.tokenizer.apply_chat_template(conversation, tokenize=False)
+        bos = self.tokenizer.bos_token
+        if bos is not None and text.startswith(bos):
+            text = text[len(bos):]
+        return text
+
     def _tokenize(self, conversation):
         """Apply chat template and tokenize a single conversation.
 
@@ -102,7 +114,7 @@ class RewardModel:
         Returns:
             Tokenized inputs on self.device.
         """
-        text = self.tokenizer.apply_chat_template(conversation, tokenize=False)
+        text = self._apply_chat_template(conversation)
         return self.tokenizer(text, return_tensors="pt").to(self.input_device)
 
     def _tokenize_batch(self, conversations):
@@ -114,7 +126,7 @@ class RewardModel:
         Returns:
             Tokenized inputs on self.device with right padding and attention mask.
         """
-        texts = [self.tokenizer.apply_chat_template(c, tokenize=False) for c in conversations]
+        texts = [self._apply_chat_template(c) for c in conversations]
         orig_padding_side = self.tokenizer.padding_side
         self.tokenizer.padding_side = "right"
         if self.tokenizer.pad_token is None:
@@ -138,7 +150,7 @@ class SkyworkRewardModel(RewardModel):
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_id)
 
     def _tokenize(self, conversation):
-        text = self.tokenizer.apply_chat_template(conversation, tokenize=False)
+        text = self._apply_chat_template(conversation)
         return self.tokenizer(text, return_tensors="pt").to(self.input_device)
 
     def score(self, conversation):
